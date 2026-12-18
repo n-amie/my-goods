@@ -30,6 +30,21 @@ header #logout{background:white;color:#60656b;border-color:#e2e4e7;font-size:12p
 #grid.history .card .full:not(.private-note){display:block}
 #grid .empty{grid-column:1/-1;padding:35px 10px;text-align:center;color:#777}
 @media(min-width:650px){#homeDash{max-width:700px;margin-inline:auto}.home-menu button{padding:25px;min-height:165px}.summary-card{padding:20px}.summary-card span{font-size:13px}}
+
+.home-search{margin:20px 0 0;display:flex;gap:8px;padding:0;border:0;align-items:center}
+.home-search input{background:#f5f6f8;border-color:#e5e6e8}
+.home-search button{flex:none;padding:11px 17px}
+.home-menu{margin-top:16px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.search-icon i{position:relative;display:block;width:19px;height:19px;border:2px solid currentColor;border-radius:50%;margin-right:7px;margin-bottom:7px}
+.search-icon i:after{position:absolute;content:"";width:12px;height:2px;background:currentColor;transform:rotate(45deg);top:18px;left:13px;border-radius:2px}
+#filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+#filters select{width:100%;min-width:0}
+.result-count{color:#656a72;font-size:13px;margin:12px 0}
+.rate-preview{background:#f3f5f8;border-radius:10px;padding:13px 12px;margin:10px 0 14px;display:flex;justify-content:space-between;gap:8px;color:#343940;font-size:14px;align-items:center}
+.rate-preview strong{font-variant-numeric:tabular-nums;color:#17191d}
+.category-note{font-size:12px;color:#74777e;margin:3px 10px 9px}
+#rateWrap label{margin:0}
 </style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script></head><body><main><header><h1>MY GOODS</h1><button id="logout" hidden>로그아웃</button></header><p id="msg" role="status"></p><section id="auth" hidden><form id="login"><h2>나의 컬렉션</h2><label>이메일<input name="email" type="email" required></label><label>비밀번호<input name="password" type="password" minlength="6" required></label><button>로그인</button> <button type="button" id="signup" class="secondary">회원가입</button></form></section><section id="app" hidden><nav><button data-tab="home"><span>⌂</span>홈</button><button data-tab="goods"><span>▦</span>컬렉션</button><button data-tab="wishlist"><span>♡</span>위시리스트</button><button data-tab="stats"><span>▥</span>통계</button><button id="shares" data-tab="shares"><span>↗</span>공유 관리</button></nav><section id="homeDash" hidden aria-labelledby="homeTitle">
   <h2 id="homeTitle">나의 굿즈 컬렉션</h2>
   <div class="summary">
@@ -37,10 +52,11 @@ header #logout{background:white;color:#60656b;border-color:#e2e4e7;font-size:12p
     <button data-open="stats" class="summary-card"><strong id="homeSpend">—</strong><span>총 구매 금액</span></button>
     <button data-open="wishlist" class="summary-card"><strong id="homeWishes">—</strong><span>구매 희망</span></button>
   </div>
+  <form id="homeSearchForm" class="home-search"><label class="sr-only" for="homeSearch">소장품 검색</label><input id="homeSearch" placeholder="갖고 있는 굿즈인지 검색" autocomplete="off"><button type="submit">검색</button></form>
   <div class="home-menu">
     <button data-open="goods"><span class="tile-icon box-icon" aria-hidden="true"><i></i></span><strong>내 굿즈</strong><small>소장 중인 굿즈 관리</small></button>
-    <button data-open="history"><span class="tile-icon bag-icon" aria-hidden="true"><i></i></span><strong>구매 기록</strong><small>구매처와 가격 기록</small></button>
+    <button data-open="owned"><span class="tile-icon search-icon" aria-hidden="true"><i></i></span><strong>소장 여부 확인</strong><small>중복 구매 전 빠른 검색</small></button>
     <button data-open="random"><span class="tile-icon" aria-hidden="true">⇄</span><strong>랜덤 굿즈</strong><small>랜덤 개봉 결과 기록</small></button>
     <button data-open="wishlist"><span class="tile-icon" aria-hidden="true">♡</span><strong>위시리스트</strong><small>사고 싶은 굿즈 관리</small></button>
   </div>
-</section><h2 id="pageTitle" hidden></h2><div id="tools"><input id="search" placeholder="작품 · 캐릭터 · 상품 검색"><div id="filters"><select id="workfilter" aria-label="작품"><option value="">전체 작품</option></select><select id="sort" aria-label="정렬"><option value="new">최근 등록순</option><option value="date">최근 구매순</option><option value="price">가격 높은순</option></select></div><p><button id="share" class="secondary">검색 결과 공유</button></p></div><button id="add" aria-label="굿즈 등록">+</button><form id="editor" hidden></form><div id="grid"></div><div id="extra"></div></section><section id="public" hidden><h2>공유 컬렉션</h2><div id="publicgrid"></div></section><dialog id="detail"><button id="closeDetail" class="secondary">닫기</button><div id="detailBody"></div></dialog></main><script src="app.js?v=3"></script></body></html>
+</section><h2 id="pageTitle" hidden></h2><div id="tools"><input id="search" placeholder="작품 · 캐릭터 · 상품 검색"><div id="filters"><select id="workfilter" aria-label="작품"><option value="">전체 작품</option></select><select id="charfilter" aria-label="캐릭터"><option value="">전체 캐릭터</option></select><select id="categoryfilter" aria-label="굿즈 종류"><option value="">전체 종류</option><option>피규어</option><option>아크릴</option><option>지류</option><option>자석</option><option>인형</option><option>기타</option><option value="unclassified">미분류</option></select><select id="sort" aria-label="정렬"><option value="new">최근 등록순</option><option value="date">최근 구매순</option><option value="price">가격 높은순</option></select></div><div id="resultCount" role="status" class="result-count"></div><p><button id="share" class="secondary">검색 결과 공유</button></p></div><button id="add" aria-label="굿즈 등록">+</button><form id="editor" hidden></form><div id="grid"></div><div id="extra"></div></section><section id="public" hidden><h2>공유 컬렉션</h2><div id="publicgrid"></div></section><dialog id="detail"><button id="closeDetail" class="secondary">닫기</button><div id="detailBody"></div></dialog></main><script src="app.js?v=4"></script></body></html>
