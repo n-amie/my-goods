@@ -14,6 +14,50 @@ function storedRate(code,entered){if(currencyCode(code)==='KRW')return 1;let val
 function currencyLabel(code){let c=currencyCode(code);return units[c]||'1 '+(c||'외화 단위')}
 function matchesChar(r,c){return r.character_name===c||results.some(x=>x.goods_id===r.id&&x.character_name===c)}
 function categoryOf(r){return categories.includes(r.goods_category)?r.goods_category:'unclassified'}
+// Build the selector catalog only from this signed-in user's saved records.
+function buildNameCatalog(goods,wishes,opened){
+  const workCounts=new Map(),characterCounts=new Map(),parents=new Map(goods.map(g=>[g.id,g]));
+  function addCount(map,name){if(name==null||String(name).trim()==='')return;map.set(name,(map.get(name)||0)+1)}
+  function addCharacter(work,name){let key=work||'';if(!characterCounts.has(key))characterCounts.set(key,new Map());addCount(characterCounts.get(key),name)}
+  for(let r of [...goods,...wishes]){addCount(workCounts,r.work_name);addCharacter(r.work_name,r.character_name)}
+  for(let result of opened){let parent=parents.get(result.goods_id);if(parent)addCharacter(parent.work_name,result.character_name)}
+  const ranked=map=>[...map.entries()].sort((a,b)=>b[1]-a[1]||String(a[0]).localeCompare(String(b[0]),'ko')).map(entry=>entry[0]);
+  return {works:ranked(workCounts),characters:new Map([...characterCounts.entries()].map(([w,c])=>[w,ranked(c)]))};
+}
+async function getNameCatalog(){let [goods,wishes,opened]=await Promise.all([allRows('goods'),allRows('wishlist'),allRows('random_results')]);return buildNameCatalog(goods,wishes,opened)}
+function pickerHTML(key,label,fieldName){return `<div class="name-picker"><label>${label}<select id="${key}Choice"></select></label><div class="new-name" id="${key}NewWrap" hidden><label>새 ${label}<input id="${key}New" type="text" autocomplete="off" placeholder="${label} 직접 입력"></label></div><input type="hidden" name="${fieldName}" id="${key}Value"></div>`}
+function namePicker(key,label,initialOptions,initialValue,onValue=()=>{},required=false){
+  let select=$(key+'Choice'),input=$(key+'New'),wrap=$(key+'NewWrap'),hidden=$(key+'Value'),options=[],previous=null;
+  function getValue(){if(select.value==='new'){let entered=input.value.trim();return options.find(n=>norm(n)===norm(entered))||entered}if(select.value.startsWith('v:'))return options[Number(select.value.slice(2))]||'';return ''}
+  function sync(){
+    let isNew=select.value==='new';wrap.hidden=!isNew;input.disabled=!isNew;input.required=isNew;input.setCustomValidity(isNew&&!input.value.trim()?'이름을 입력하세요.':'');let value=getValue();hidden.value=value;
+    if(required)select.setCustomValidity(value||isNew?'':label+'을 선택하세요.');
+    if(value!==previous){previous=value;onValue(value)}
+  }
+  function setOptionsFor(next,selected=''){
+    options=[...new Set((next||[]).filter(v=>v!=null&&String(v).trim()!==''))];select.innerHTML=`<option value="">${label} 선택${required?'':' (선택사항)'}</option>`+options.map((name,i)=>`<option value="v:${i}">${esc(name)}</option>`).join('')+`<option value="new">＋ 새 ${label} 추가</option>`;
+    let i=options.indexOf(selected);select.value=i>=0?'v:'+i:selected?'new':'';input.value=i<0?selected:'';sync()
+  }
+  select.onchange=()=>{sync();if(select.value==='new')input.focus()};input.oninput=sync;
+  setOptionsFor(initialOptions,initialValue||'');
+  return {setOptions:setOptionsFor,value:getValue};
+}
+function attachRecordNamePickers(catalog,r){
+ let work=r.work_name||'',character=r.character_name||'',cp=null;
+ function namesFor(w){return catalog.characters.get(w)||[]}
+ // Populate character choices with the record's original work first, preserving old values.
+ cp=namePicker('characterPicker','캐릭터명',namesFor(work),character);
+ namePicker('workPicker','작품명',catalog.works,work,next=>{
+   if(next===work)return;
+   work=next;cp.setOptions(namesFor(next),'')
+ });
+}
+let editorVersion=0,formMode='record',resultParent=null;
+function cancelEditor(){editorVersion++;$('editor').hidden=true}
+function showEditorLoading(){
+ $('editor').hidden=false;$('editor').innerHTML='<div class="editor-loading" role="status">작품 및 캐릭터 목록을 불러오는 중…</div><button type="button" id="cancel" class="secondary">취소</button>';$('cancel').onclick=cancelEditor;
+}
+
 function duplicateMatches(p,owned){return owned.filter(g=>g.id!==editing&&norm(g.goods_name)===norm(p.goods_name)&&norm(g.work_name)===norm(p.work_name)&&(!g.goods_category||!p.goods_category||g.goods_category===p.goods_category)&&(!p.character_name||!g.character_name||norm(g.character_name)===norm(p.character_name)||g.item_type==='랜덤'))}
 function setOptions(id,label,options){let el=$(id),old=el.value;el.innerHTML='<option value="">'+label+'</option>'+options.map(v=>`<option value="${esc(v)}">${esc(v)}</option>`).join('');el.value=options.includes(old)?old:''}
 function availableRows(){return rows.filter(r=>tab!=='random'||r.item_type==='랜덤')}
@@ -24,7 +68,7 @@ async function allRows(name){let all=[];for(let offset=0;;offset+=500){let part=
 async function loadHome(){let [g,w]=await Promise.all([allRows('goods'),allRows('wishlist')]);if(tab!=='home')return;$('homeCount').textContent=money(countGoods(g));$('homeSpend').textContent=shortWon(totalSpend(g));$('homeSpend').title='₩'+money(totalSpend(g));$('homeWishes').textContent=money(w.filter(r=>r.status!=='구매 완료').length);}
 function showScreen(){const list=['goods','wishlist','history','random','owned'].includes(tab);$('homeDash').hidden=tab!=='home';$('pageTitle').hidden=tab==='home';$('pageTitle').textContent=titles[tab];$('tools').hidden=!list;$('grid').hidden=!list;$('grid').classList.toggle('history',tab==='history');$('add').hidden=['stats','shares','owned'].includes(tab);$('share').hidden=!['goods','history','random'].includes(tab);document.querySelectorAll('[data-tab]').forEach(b=>{let active=b.dataset.tab===(['history','random','owned'].includes(tab)?'goods':tab);b.classList.toggle('active',active);if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current')});}
 let navVersion=0,renderVersion=0;
-async function navigate(next,query=''){navVersion++;renderVersion++;tab=next;$('editor').hidden=true;if($('detail').open)$('detail').close();$('search').value=query;$('workfilter').value='';$('charfilter').value='';$('categoryfilter').value='';$('sort').value=next==='history'?'date':'new';rows=[];results=[];$('grid').innerHTML='';$('extra').innerHTML='';showScreen();window.scrollTo(0,0);await load();}
+async function navigate(next,query=''){navVersion++;renderVersion++;editorVersion++;tab=next;$('editor').hidden=true;if($('detail').open)$('detail').close();$('search').value=query;$('workfilter').value='';$('charfilter').value='';$('categoryfilter').value='';$('sort').value=next==='history'?'date':'new';rows=[];results=[];$('grid').innerHTML='';$('extra').innerHTML='';showScreen();window.scrollTo(0,0);await load();}
 
 async function photo(path){if(!path)return '';return check(await db.storage.from('goods-photos').createSignedUrl(path,3600)).signedUrl}async function upload(file){if(!file?.size)return null;if(!file.type.startsWith('image/')||file.size>10*1024*1024)throw Error('10MB 이하 이미지 파일을 선택하세요.');let path=user.id+'/'+crypto.randomUUID();check(await db.storage.from('goods-photos').upload(path,file,{contentType:file.type}));return path}
 function filtered(){let q=norm($('search').value),w=$('workfilter').value,c=$('charfilter').value,k=$('categoryfilter').value;
@@ -34,12 +78,14 @@ function card(r,url,shared=false){let rr=r.results||results.filter(x=>x.goods_id
 async function render(){const version=++renderVersion;showScreen();$('grid').innerHTML='';$('extra').innerHTML='';if(tab==='home'){await loadHome();return;}if(tab==='shares'){await loadShares();return;}if(tab==='stats'){let g=await allRows('goods');if(version!==renderVersion)return;let total=totalSpend(g);let count=countGoods(g);$('extra').innerHTML=`<div class="panel"><h2>총 지출 ₩${money(total)}</h2>소장 수량 ${count}개</div>`;for(let [label,key] of [['작품별','work_name'],['캐릭터별 (랜덤 구매는 별도)','character_name'],['월별','purchase_date'],['구매처별','purchase_store'],['통화별 결제액','currency']]){let m=Object.create(null);for(let r of g){let k=key==='purchase_date'?r[key]?.slice(0,7):key==='character_name'&&r.item_type==='랜덤'?'랜덤 구매':r[key];k=k||'미분류';m[k]=(m[k]||0)+Number(key==='currency'?r.purchase_amount:r.total_price_krw)}$('extra').innerHTML+=`<div class="panel"><h3>${label}</h3>${Object.entries(m).map(([k,v])=>`<p>${esc(k)} — ${key==='currency'?'':'₩'}${money(v)}</p>${key==='currency'?'':`<div class="bar" style="width:${Math.max(0,Math.min(100,v/Math.max(1,...Object.values(m))*100))}%"></div>`}`).join('')}</div>`}return}let list=filtered();$('resultCount').textContent=tab==='owned'?'검색 결과 '+money(list.length)+'건 · 사진을 눌러 소장 정보 확인':money(list.length)+'건';let html=await Promise.all(list.map(async r=>card(r,await photo(r.photo_path).catch(()=>''))));if(version!==renderVersion)return;$('grid').innerHTML=html.join('')||(tab==='owned'?'<p class="empty">일치하는 소장품이 없어요. 다른 검색어나 필터로도 확인해 보세요.</p>':'<p class="empty">일치하는 굿즈가 없습니다.</p>')}
 async function load(){let v=navVersion;if(['goods','random','history','wishlist','owned'].includes(tab)){let t=table();let [r,rr]=await Promise.all([allRows(t),t==='goods'?allRows('random_results'):Promise.resolve([])]);if(v!==navVersion)return;rows=r;results=rr;refreshFilters();}await render();}
 const field=(n,l,t='text',v='',req=false)=>`<label>${l}<input name="${n}" type="${t}" value="${esc(v)}" ${req?'required':''} ${t==='number'?'min="0" step="any" inputmode="decimal"':''}></label>`;
-function edit(r={}){
- editing=r.id||null;let w=tab==='wishlist';$('editor').hidden=false;
+async function edit(r={}){
+ const request=++editorVersion,nav=navVersion;showEditorLoading();let catalog;try{catalog=await getNameCatalog()}catch(e){if(request===editorVersion&&nav===navVersion)cancelEditor();throw e}if(request!==editorVersion||nav!==navVersion)return;
+ formMode='record';resultParent=null;editing=r.id||null;let w=tab==='wishlist';$('editor').hidden=false;
  let code=currencyCode(r.currency||'KRW');
  let categorySelect=`<label>굿즈 종류<select name="goods_category" ${editing?'':'required'}><option value="">${editing?'미분류':'종류 선택'}</option>${categories.map(k=>`<option ${r.goods_category===k?'selected':''}>${k}</option>`).join('')}</select></label>`;
  let currencyInput=`<label>결제 통화<input name="currency" value="${esc(code)}" list="currencies" maxlength="3" autocomplete="off" autocapitalize="characters" required pattern="[A-Za-z]{3}"><datalist id="currencies"><option value="KRW">원화</option><option value="JPY">엔화</option><option value="USD">미국 달러</option><option value="CNY">중국 위안</option><option value="TWD">대만 달러</option><option value="EUR">유로</option><option value="HKD">홍콩 달러</option></datalist></label>`;
- $('editor').innerHTML=`<h2>${editing?'수정':w?'위시리스트 등록':'새 굿즈 등록'}</h2>${field('goods_name','상품명','text',r.goods_name,true)}${field('work_name','작품명','text',r.work_name)}${field('character_name','캐릭터명','text',r.character_name)}${categorySelect}${w?field('store_name','판매처','text',r.store_name)+currencyInput+field('selling_price','판매가','number',r.selling_price)+field('target_price','희망가','number',r.target_price)+field('purchase_url','구매 링크','url',r.purchase_url):`<label>유형<select name="item_type"><option>일반</option><option ${(r.item_type==='랜덤'||(!r.id&&tab==='random'))?'selected':''}>랜덤</option></select></label>`+field('purchase_date','구매일','date',r.purchase_date||new Date().toISOString().slice(0,10))+field('purchase_store','구매처','text',r.purchase_store)+currencyInput+field('purchase_amount','총 결제 금액 (수량 전체)','number',r.purchase_amount??0,true)+field('quantity','구매 수량','number',r.quantity??1,true)+`<div id="rateWrap"><label><span id="rateText">환율</span><input name="rate_input" type="number" min="0" step="any" inputmode="decimal" value="${esc(shownRate(code,r.exchange_rate_to_krw))}" required></label></div><div class="rate-preview"><span>원화 환산 금액</span><strong id="ratePreview">—</strong></div>`}<label>사진<input type="file" name="photo" accept="image/*"></label><label>메모<textarea name="memo">${esc(r.memo)}</textarea></label><button>저장</button> <button type="button" id="cancel" class="secondary">취소</button>`;
+ $('editor').innerHTML=`<h2>${editing?'수정':w?'위시리스트 등록':'새 굿즈 등록'}</h2>${field('goods_name','상품명','text',r.goods_name,true)}${pickerHTML('workPicker','작품명','work_name')}${pickerHTML('characterPicker','캐릭터명','character_name')}${categorySelect}${w?field('store_name','판매처','text',r.store_name)+currencyInput+field('selling_price','판매가','number',r.selling_price)+field('target_price','희망가','number',r.target_price)+field('purchase_url','구매 링크','url',r.purchase_url):`<label>유형<select name="item_type"><option>일반</option><option ${(r.item_type==='랜덤'||(!r.id&&tab==='random'))?'selected':''}>랜덤</option></select></label>`+field('purchase_date','구매일','date',r.purchase_date||new Date().toISOString().slice(0,10))+field('purchase_store','구매처','text',r.purchase_store)+currencyInput+field('purchase_amount','총 결제 금액 (수량 전체)','number',r.purchase_amount??0,true)+field('quantity','구매 수량','number',r.quantity??1,true)+`<div id="rateWrap"><label><span id="rateText">환율</span><input name="rate_input" type="number" min="0" step="any" inputmode="decimal" value="${esc(shownRate(code,r.exchange_rate_to_krw))}" required></label></div><div class="rate-preview"><span>원화 환산 금액</span><strong id="ratePreview">—</strong></div>`}<label>사진<input type="file" name="photo" accept="image/*"></label><label>메모<textarea name="memo">${esc(r.memo)}</textarea></label><button>저장</button> <button type="button" id="cancel" class="secondary">취소</button>`;
+ attachRecordNamePickers(catalog,r);
  if(!w){
    let c=$('editor').elements.currency,rate=$('editor').elements.rate_input,amount=$('editor').elements.purchase_amount,previous=code;
    function sync(){
@@ -52,10 +98,24 @@ function edit(r={}){
    }
    c.addEventListener('input',sync);c.addEventListener('change',sync);rate.addEventListener('input',sync);amount.addEventListener('input',sync);sync();
  }
- $('cancel').onclick=()=>$('editor').hidden=true;$('editor').scrollIntoView({behavior:'smooth'})
+ $('cancel').onclick=cancelEditor;$('editor').scrollIntoView({behavior:'smooth'})
+}
+async function editRandomResult(r){
+ if(!r)return;const request=++editorVersion,nav=navVersion;showEditorLoading();let catalog;
+ try{catalog=await getNameCatalog()}catch(e){if(request===editorVersion&&nav===navVersion)cancelEditor();throw e}
+ if(request!==editorVersion||nav!==navVersion)return;
+ formMode='result';resultParent=r.id;editing=null;
+ $('editor').innerHTML=`<h2>랜덤 개봉 결과</h2><div class="result-work">${esc(r.work_name||'작품 미등록')} · ${esc(r.goods_name)}</div>${pickerHTML('resultPicker','캐릭터명','character_name')}${field('quantity','획득 수량','number',1,true)}<button>저장</button> <button type="button" id="cancel" class="secondary">취소</button>`;
+ namePicker('resultPicker','캐릭터명',catalog.characters.get(r.work_name||'')||[],'',()=>{},true);
+ $('cancel').onclick=cancelEditor;$('editor').scrollIntoView({behavior:'smooth'});
 }
 $('editor').onsubmit=run(async e=>{
  e.preventDefault();let f=new FormData(e.target),p=Object.fromEntries(f),file=p.photo;delete p.photo;
+ if(formMode==='result'){
+   let name=String(p.character_name||'').trim(),quantity=Number(p.quantity);if(!name||!Number.isInteger(quantity)||quantity<1)throw Error('캐릭터명과 획득 수량을 확인하세요.');
+   check(await db.from('random_results').insert({user_id:user.id,goods_id:resultParent,character_name:name,quantity}));cancelEditor();await load();return;
+ }
+
  for(let k of ['purchase_amount','quantity','selling_price','target_price'])if(k in p)p[k]=p[k]===''?null:Number(p[k]);
  p.currency=currencyCode(p.currency);if(!/^[A-Z]{3}$/.test(p.currency))throw Error('통화 코드를 확인하세요.');
  p.goods_name=p.goods_name.trim();if(!p.goods_name)throw Error('상품명을 입력하세요.');
@@ -71,9 +131,9 @@ $('editor').onsubmit=run(async e=>{
    if(matches.length&&!confirm('이미 소장 중인 비슷한 굿즈가 있습니다.\n'+matches.slice(0,3).map(g=>g.goods_name+' ('+g.quantity+'개)').join('\n')+'\n그래도 등록할까요?'))return;
  }
  let path=await upload(file);if(path)p.photo_path=path;p.user_id=user.id;
- check(await(recordId?db.from(t).update(p).eq('id',recordId):db.from(t).insert(p)));$('editor').hidden=true;await load();
+ check(await(recordId?db.from(t).update(p).eq('id',recordId):db.from(t).insert(p)));cancelEditor();await load();
 });
-$('grid').onclick=run(async e=>{let b=e.target.closest('button');if(!b){let c=e.target.closest('[data-id]');if(c&&!$('detail').open){let r=rows.find(x=>x.id===c.dataset.id);$('detailBody').innerHTML=card(r,await photo(r.photo_path));$('detail').showModal()}return;}if($('detail').open)$('detail').close();if(b.dataset.edit)edit(rows.find(r=>r.id===b.dataset.edit));if(b.dataset.delete&&confirm('삭제할까요?')){check(await db.from(table()).delete().eq('id',b.dataset.delete));await load()}if(b.dataset.result){let name=prompt('개봉 캐릭터명');if(!name)return;let q=Number(prompt('수량','1'));if(!Number.isInteger(q)||q<1)throw Error('수량 오류');check(await db.from('random_results').insert({user_id:user.id,goods_id:b.dataset.result,character_name:name,quantity:q}));await load()}});
-$('detailBody').onclick=$('grid').onclick;$('closeDetail').onclick=()=>$('detail').close();$('grid').onkeydown=e=>{if(e.target.matches('[data-id]')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.click()}};$('workfilter').onchange=run(async()=>{refreshFilters();await render()});$('charfilter').onchange=run(render);$('categoryfilter').onchange=run(render);$('homeSearchForm').onsubmit=run(async e=>{e.preventDefault();await navigate('owned',$('homeSearch').value)});$('sort').onchange=run(render);$('add').onclick=run(async()=>{if(tab==='home')await navigate('goods');edit()});$('search').oninput=run(render);document.querySelectorAll('[data-tab],[data-open]').forEach(b=>b.onclick=run(()=>navigate(b.dataset.tab||b.dataset.open)));$('login').onsubmit=run(async e=>{e.preventDefault();let f=new FormData(e.target);check(await db.auth.signInWithPassword({email:f.get('email'),password:f.get('password')}));await start()});$('signup').onclick=run(async()=>{let f=new FormData($('login'));if(!$('login').reportValidity())return;check(await db.auth.signUp({email:f.get('email'),password:f.get('password'),options:{emailRedirectTo:location.href.split('?')[0]}}));msg('가입 요청 완료. 이메일 인증이 필요한 경우 받은 편지함을 확인하세요.');await start()});$('logout').onclick=run(async()=>{check(await db.auth.signOut());location.reload()});
+$('grid').onclick=run(async e=>{let b=e.target.closest('button');if(!b){let c=e.target.closest('[data-id]');if(c&&!$('detail').open){let r=rows.find(x=>x.id===c.dataset.id);$('detailBody').innerHTML=card(r,await photo(r.photo_path));$('detail').showModal()}return;}if($('detail').open)$('detail').close();if(b.dataset.edit)await edit(rows.find(r=>r.id===b.dataset.edit));if(b.dataset.delete&&confirm('삭제할까요?')){check(await db.from(table()).delete().eq('id',b.dataset.delete));await load()}if(b.dataset.result)await editRandomResult(rows.find(r=>r.id===b.dataset.result))});
+$('detailBody').onclick=$('grid').onclick;$('closeDetail').onclick=()=>$('detail').close();$('grid').onkeydown=e=>{if(e.target.matches('[data-id]')&&(e.key==='Enter'||e.key===' ')){e.preventDefault();e.target.click()}};$('workfilter').onchange=run(async()=>{refreshFilters();await render()});$('charfilter').onchange=run(render);$('categoryfilter').onchange=run(render);$('homeSearchForm').onsubmit=run(async e=>{e.preventDefault();await navigate('owned',$('homeSearch').value)});$('sort').onchange=run(render);$('add').onclick=run(async()=>{if(tab==='home')await navigate('goods');await edit()});$('search').oninput=run(render);document.querySelectorAll('[data-tab],[data-open]').forEach(b=>b.onclick=run(()=>navigate(b.dataset.tab||b.dataset.open)));$('login').onsubmit=run(async e=>{e.preventDefault();let f=new FormData(e.target);check(await db.auth.signInWithPassword({email:f.get('email'),password:f.get('password')}));await start()});$('signup').onclick=run(async()=>{let f=new FormData($('login'));if(!$('login').reportValidity())return;check(await db.auth.signUp({email:f.get('email'),password:f.get('password'),options:{emailRedirectTo:location.href.split('?')[0]}}));msg('가입 요청 완료. 이메일 인증이 필요한 경우 받은 편지함을 확인하세요.');await start()});$('logout').onclick=run(async()=>{check(await db.auth.signOut());location.reload()});
 $('share').onclick=run(async()=>{let ids=filtered().map(r=>r.id);if(!ids.length)throw Error('공유할 굿즈가 없습니다.');let token=check(await db.rpc('create_goods_share',{item_ids:ids}));let url=location.href.split('?')[0]+'?share='+token;prompt('공유 링크 (복사하세요)',url)});async function loadShares(){let shares=await allRows('collection_shares');if(tab!=='shares')return;$('extra').innerHTML='<div class="panel">'+(shares.length?shares.map(r=>`<p>${esc(r.created_at.slice(0,10))} · ${r.item_ids.length}개 <button data-revoke="${r.id}">공유 해제</button></p>`).join(''):'아직 공유한 컬렉션이 없습니다.')+'</div>'}$('extra').onclick=run(async e=>{if(e.target.dataset.revoke){check(await db.from('collection_shares').delete().eq('id',e.target.dataset.revoke));await loadShares()}});
 async function start(){let token=new URLSearchParams(location.search).get('share');if(token){$('public').hidden=false;let list=check(await db.rpc('read_goods_share',{share_token:token}));$('publicgrid').innerHTML=list.map(r=>card(r,'',true)).join('')||'공유가 종료되었거나 굿즈가 없습니다.';return}user=check(await db.auth.getSession()).session?.user;$('auth').hidden=!!user;$('app').hidden=!user;$('logout').hidden=!user;if(user){await navigate('home')}}run(start)();if('serviceWorker'in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
