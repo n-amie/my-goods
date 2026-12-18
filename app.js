@@ -14,7 +14,25 @@ function storedRate(code,entered){if(currencyCode(code)==='KRW')return 1;let val
 function currencyLabel(code){let c=currencyCode(code);return units[c]||'1 '+(c||'외화 단위')}
 function matchesChar(r,c){return r.character_name===c||results.some(x=>x.goods_id===r.id&&x.character_name===c)}
 function categoryOf(r){return categories.includes(r.goods_category)?r.goods_category:'unclassified'}
-// Build the selector catalog only from this signed-in user's saved records.
+// Optional starter selections. They do not create collection records or change existing names.
+const starterSeries=[
+ {title:'나의 히어로 아카데미아',aliases:['히로아카','나히아','My Hero Academia','僕のヒーローアカデミア'],chars:[['쇼토','토도로키 쇼토','토도로키'],['데쿠','미도리야 이즈쿠','미도리야'],['바쿠고','바쿠고 카츠키'],['올마이트'],['우라라카','우라라카 오챠코'],['아이자와','아이자와 쇼타'],['호크스'],['다비'],['토가 히미코','토가'],['시가라키 토무라','시가라키'],['키리시마 에이지로','키리시마']]},
+ {title:'귀멸의 칼날',aliases:['귀칼','Demon Slayer','鬼滅の刃'],chars:[['아카자'],['탄지로','카마도 탄지로'],['네즈코','카마도 네즈코'],['렌고쿠','렌고쿠 쿄쥬로'],['젠이츠','아가츠마 젠이츠'],['이노스케','하시비라 이노스케'],['기유','토미오카 기유'],['시노부','코쵸 시노부'],['무잔','키부츠지 무잔'],['무이치로','토키토 무이치로'],['미츠리','칸로지 미츠리']]},
+ {title:'하이큐!!',aliases:['하이큐','Haikyu','Haikyuu','ハイキュー!!'],chars:[['오이카와','오이카와 토오루'],['히나타','히나타 쇼요'],['카게야마','카게야마 토비오'],['쿠로오','쿠로오 테츠로'],['켄마','코즈메 켄마'],['이와이즈미','이와이즈미 하지메'],['보쿠토','보쿠토 코타로'],['아카아시','아카아시 케이지'],['아츠무','미야 아츠무'],['오사무','미야 오사무']]},
+ {title:'주술회전',aliases:['주술 회전','Jujutsu Kaisen','呪術廻戦'],chars:[['고죠','고죠 사토루'],['게토','게토 스구루'],['이타도리','이타도리 유지'],['후시구로','후시구로 메구미'],['노바라','쿠기사키 노바라'],['스쿠나','료멘 스쿠나'],['나나미','나나미 켄토'],['토지','후시구로 토지'],['옷코츠','옷코츠 유타']]},
+ {title:'치이카와',aliases:['먼작귀','Chiikawa','ちいかわ'],chars:[['치이카와'],['하치와레'],['우사기'],['모몽가'],['랏코'],['쿠리만쥬'],['시사'],['카니']]},
+ {title:'은혼',aliases:['Gintama','銀魂'],chars:[['긴토키','사카타 긴토키'],['카츠라','카츠라 코타로'],['카구라'],['신파치'],['히지카타'],['오키타'],['엘리자베스'],['사다하루']]},
+ {title:'스파이 패밀리',aliases:['스파이패밀리','SPY×FAMILY','SPY FAMILY'],chars:[['아냐','아냐 포저'],['로이드','로이드 포저'],['요르','요르 포저'],['본드'],['다미안']]},
+ {title:'원피스',aliases:['ONE PIECE','ワンピース'],chars:[['루피','몽키 D. 루피'],['조로','롤로노아 조로'],['나미'],['상디'],['쵸파'],['로빈'],['에이스'],['로우'],['샹크스']]},
+ {title:'명탐정 코난',aliases:['코난','Detective Conan','名探偵コナン'],chars:[['코난','에도가와 코난'],['신이치','쿠도 신이치'],['란','모리 란'],['하이바라','하이바라 아이'],['괴도 키드','키드'],['아무로','아무로 토오루'],['아카이','아카이 슈이치']]},
+ {title:'체인소 맨',aliases:['체인소맨','Chainsaw Man','チェンソーマン'],chars:[['덴지'],['포치타'],['파워'],['마키마'],['아키','하야카와 아키'],['레제']]},
+ {title:'나루토',aliases:['NARUTO','ナルト'],chars:[['나루토','우즈마키 나루토'],['사스케','우치하 사스케'],['사쿠라','하루노 사쿠라'],['카카시','하타케 카카시'],['이타치','우치하 이타치'],['가아라']]},
+ {title:'헌터×헌터',aliases:['헌터헌터','헌터 X 헌터','Hunter x Hunter'],chars:[['곤','곤 프릭스'],['키르아','키르아 조르딕'],['크라피카'],['레오리오'],['히소카'],['클로로']]}
+];
+const nameKey=v=>norm(v).replace(/[^\p{L}\p{N}]+/gu,'');
+function sameName(a,b){return nameKey(a)===nameKey(b)}
+function seriesMatches(series,work){return [series.title,...series.aliases].some(alias=>sameName(alias,work))}
+function mergeStarterNames(saved,groups){let out=[...saved];for(let group of groups){let choices=Array.isArray(group)?group:[group];if(!out.some(existing=>choices.some(alias=>sameName(existing,alias))))out.push(choices[0])}return out}
 function buildNameCatalog(goods,wishes,opened){
   const workCounts=new Map(),characterCounts=new Map(),parents=new Map(goods.map(g=>[g.id,g]));
   function addCount(map,name){if(name==null||String(name).trim()==='')return;map.set(name,(map.get(name)||0)+1)}
@@ -22,16 +40,26 @@ function buildNameCatalog(goods,wishes,opened){
   for(let r of [...goods,...wishes]){addCount(workCounts,r.work_name);addCharacter(r.work_name,r.character_name)}
   for(let result of opened){let parent=parents.get(result.goods_id);if(parent)addCharacter(parent.work_name,result.character_name)}
   const ranked=map=>[...map.entries()].sort((a,b)=>b[1]-a[1]||String(a[0]).localeCompare(String(b[0]),'ko')).map(entry=>entry[0]);
-  return {works:ranked(workCounts),characters:new Map([...characterCounts.entries()].map(([w,c])=>[w,ranked(c)]))};
+  const works=ranked(workCounts),characters=new Map([...characterCounts.entries()].map(([w,c])=>[w,ranked(c)]));
+  for(let series of starterSeries){
+    let matches=works.filter(w=>seriesMatches(series,w));if(!matches.length){works.push(series.title);matches=[series.title]}
+    for(let work of matches)characters.set(work,mergeStarterNames(characters.get(work)||[],series.chars))
+  }
+  return {works,characters};
 }
 async function getNameCatalog(){let [goods,wishes,opened]=await Promise.all([allRows('goods'),allRows('wishlist'),allRows('random_results')]);return buildNameCatalog(goods,wishes,opened)}
-function pickerHTML(key,label,fieldName){return `<div class="name-picker"><label>${label}<select id="${key}Choice"></select></label><div class="new-name" id="${key}NewWrap" hidden><label>새 ${label}<input id="${key}New" type="text" autocomplete="off" placeholder="${label} 직접 입력"></label></div><input type="hidden" name="${fieldName}" id="${key}Value"></div>`}
+function pickerHTML(key,label,fieldName){return `<div class="name-picker"><label>${label}<select id="${key}Choice"></select></label><div class="quick-names" id="${key}Quick" aria-label="${label} 빠른 선택"></div><div class="new-name" id="${key}NewWrap" hidden><label>새 ${label}<input id="${key}New" type="text" autocomplete="off" placeholder="${label} 직접 입력"></label></div><input type="hidden" name="${fieldName}" id="${key}Value"></div>`}
 function namePicker(key,label,initialOptions,initialValue,onValue=()=>{},required=false){
-  let select=$(key+'Choice'),input=$(key+'New'),wrap=$(key+'NewWrap'),hidden=$(key+'Value'),options=[],previous=null;
+  let select=$(key+'Choice'),input=$(key+'New'),wrap=$(key+'NewWrap'),hidden=$(key+'Value'),quick=$(key+'Quick'),options=[],previous=null;
   function getValue(){if(select.value==='new'){let entered=input.value.trim();return options.find(n=>norm(n)===norm(entered))||entered}if(select.value.startsWith('v:'))return options[Number(select.value.slice(2))]||'';return ''}
+  function paintQuick(){
+    if(!quick)return;
+    quick.innerHTML=options.slice(0,6).map((name,i)=>`<button type="button" data-pick="v:${i}" aria-pressed="${select.value==='v:'+i}" class="${select.value==='v:'+i?'chosen':''}">${esc(name)}</button>`).join('')+'<button type="button" data-pick="new" class="add-name">＋ 직접 추가</button>';
+  }
   function sync(){
     let isNew=select.value==='new';wrap.hidden=!isNew;input.disabled=!isNew;input.required=isNew;input.setCustomValidity(isNew&&!input.value.trim()?'이름을 입력하세요.':'');let value=getValue();hidden.value=value;
     if(required)select.setCustomValidity(value||isNew?'':label+'을 선택하세요.');
+    paintQuick();
     if(value!==previous){previous=value;onValue(value)}
   }
   function setOptionsFor(next,selected=''){
@@ -39,12 +67,14 @@ function namePicker(key,label,initialOptions,initialValue,onValue=()=>{},require
     let i=options.indexOf(selected);select.value=i>=0?'v:'+i:selected?'new':'';input.value=i<0?selected:'';sync()
   }
   select.onchange=()=>{sync();if(select.value==='new')input.focus()};input.oninput=sync;
+  if(quick)quick.onclick=e=>{let button=e.target.closest('button[data-pick]');if(!button)return;select.value=button.dataset.pick;select.onchange()};
   setOptionsFor(initialOptions,initialValue||'');
   return {setOptions:setOptionsFor,value:getValue};
 }
+function namesForWork(catalog,work){let saved=catalog.characters.get(work);if(saved)return saved;let series=starterSeries.find(s=>seriesMatches(s,work));return series?mergeStarterNames([],series.chars):[]}
 function attachRecordNamePickers(catalog,r){
  let work=r.work_name||'',character=r.character_name||'',cp=null;
- function namesFor(w){return catalog.characters.get(w)||[]}
+ function namesFor(w){return namesForWork(catalog,w)}
  // Populate character choices with the record's original work first, preserving old values.
  cp=namePicker('characterPicker','캐릭터명',namesFor(work),character);
  namePicker('workPicker','작품명',catalog.works,work,next=>{
@@ -74,7 +104,13 @@ async function photo(path){if(!path)return '';return check(await db.storage.from
 function filtered(){let q=norm($('search').value),w=$('workfilter').value,c=$('charfilter').value,k=$('categoryfilter').value;
 let list=availableRows().filter(r=>(!w||r.work_name===w)&&(!c||matchesChar(r,c))&&(!k||categoryOf(r)===k)&&[r.work_name,r.character_name,r.goods_name,r.purchase_store,r.store_name,r.goods_category,...results.filter(x=>x.goods_id===r.id).map(x=>x.character_name)].map(norm).join(' ').includes(q));
 let sort=$('sort').value;if(sort==='date')list.sort((a,b)=>(b.purchase_date||'').localeCompare(a.purchase_date||''));if(sort==='price')list.sort((a,b)=>Number(b.total_price_krw??b.selling_price??0)-Number(a.total_price_krw??a.selling_price??0));return list}
-function card(r,url,shared=false){let rr=r.results||results.filter(x=>x.goods_id===r.id);return `<article class="card" ${shared?'':`data-id="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(r.goods_name)} 상세"`}>${url?`<img src="${esc(url)}" alt="굿즈 사진">`:'<div class="placeholder">MY GOODS</div>'}<small>${esc(r.work_name)} · ${esc(r.character_name)}</small><h3>${esc(r.goods_name)}</h3>${!shared?`<div class="category-note">${esc(r.goods_category||'미분류')}</div>`:''}<p>${r.quantity?esc(r.quantity)+'개 · ':''}${esc(r.purchase_store||r.store_name)} ${esc(r.purchase_date)}</p>${rr.map(x=>`<small>${esc(x.character_name)} × ${esc(x.quantity)}</small><br>`).join('')}${shared?'':`<p class="full">${esc(r.currency)} ${money(r.purchase_amount??r.selling_price)} ${r.total_price_krw!=null?' / ₩'+money(r.total_price_krw):''}</p><small class="full private-note">${esc(r.memo)}</small><div class="actions"><button data-edit="${r.id}">수정</button><button data-delete="${r.id}" class="secondary">삭제</button>${table()==='goods'&&r.item_type==='랜덤'?`<button data-result="${r.id}">개봉 기록</button>`:''}</div>`}</article>`}
+function labeledPrice(n,code){
+ if(n==null||n===''||!Number.isFinite(Number(n)))return '미입력';
+ const c=currencyCode(code||'KRW'),symbols={KRW:'₩',JPY:'¥',USD:'US$',CNY:'CN¥',TWD:'NT$',EUR:'€',HKD:'HK$'};
+ return (symbols[c]||c+' ')+Number(n).toLocaleString('ko-KR',{maximumFractionDigits:2});
+}
+function wishPrice(r){return `<div class="wish-price"><div><span>판매가</span><strong>${esc(labeledPrice(r.selling_price,r.currency))}</strong></div>${r.target_price!=null&&r.target_price!==''?`<div class="target-price"><span>희망가</span><strong>${esc(labeledPrice(r.target_price,r.currency))}</strong></div>`:''}</div>`}
+function card(r,url,shared=false){let rr=r.results||results.filter(x=>x.goods_id===r.id);return `<article class="card" ${shared?'':`data-id="${esc(r.id)}" tabindex="0" role="button" aria-label="${esc(r.goods_name)} 상세"`}>${url?`<img src="${esc(url)}" alt="굿즈 사진">`:'<div class="placeholder">MY GOODS</div>'}<small>${esc(r.work_name)} · ${esc(r.character_name)}</small><h3>${esc(r.goods_name)}</h3>${!shared?`<div class="category-note">${esc(r.goods_category||'미분류')}</div>`:''}<p>${r.quantity?esc(r.quantity)+'개 · ':''}${esc(r.purchase_store||r.store_name)} ${esc(r.purchase_date)}</p>${rr.map(x=>`<small>${esc(x.character_name)} × ${esc(x.quantity)}</small><br>`).join('')}${shared?'':`${tab==='wishlist'?wishPrice(r):`<p class="full">${esc(r.currency)} ${money(r.purchase_amount??r.selling_price)} ${r.total_price_krw!=null?' / ₩'+money(r.total_price_krw):''}</p>`}<small class="full private-note">${esc(r.memo)}</small><div class="actions"><button data-edit="${r.id}">수정</button><button data-delete="${r.id}" class="secondary">삭제</button>${table()==='goods'&&r.item_type==='랜덤'?`<button data-result="${r.id}">개봉 기록</button>`:''}</div>`}</article>`}
 async function render(){const version=++renderVersion;showScreen();$('grid').innerHTML='';$('extra').innerHTML='';if(tab==='home'){await loadHome();return;}if(tab==='shares'){await loadShares();return;}if(tab==='stats'){let g=await allRows('goods');if(version!==renderVersion)return;let total=totalSpend(g);let count=countGoods(g);$('extra').innerHTML=`<div class="panel"><h2>총 지출 ₩${money(total)}</h2>소장 수량 ${count}개</div>`;for(let [label,key] of [['작품별','work_name'],['캐릭터별 (랜덤 구매는 별도)','character_name'],['월별','purchase_date'],['구매처별','purchase_store'],['통화별 결제액','currency']]){let m=Object.create(null);for(let r of g){let k=key==='purchase_date'?r[key]?.slice(0,7):key==='character_name'&&r.item_type==='랜덤'?'랜덤 구매':r[key];k=k||'미분류';m[k]=(m[k]||0)+Number(key==='currency'?r.purchase_amount:r.total_price_krw)}$('extra').innerHTML+=`<div class="panel"><h3>${label}</h3>${Object.entries(m).map(([k,v])=>`<p>${esc(k)} — ${key==='currency'?'':'₩'}${money(v)}</p>${key==='currency'?'':`<div class="bar" style="width:${Math.max(0,Math.min(100,v/Math.max(1,...Object.values(m))*100))}%"></div>`}`).join('')}</div>`}return}let list=filtered();$('resultCount').textContent=tab==='owned'?'검색 결과 '+money(list.length)+'건 · 사진을 눌러 소장 정보 확인':money(list.length)+'건';let html=await Promise.all(list.map(async r=>card(r,await photo(r.photo_path).catch(()=>''))));if(version!==renderVersion)return;$('grid').innerHTML=html.join('')||(tab==='owned'?'<p class="empty">일치하는 소장품이 없어요. 다른 검색어나 필터로도 확인해 보세요.</p>':'<p class="empty">일치하는 굿즈가 없습니다.</p>')}
 async function load(){let v=navVersion;if(['goods','random','history','wishlist','owned'].includes(tab)){let t=table();let [r,rr]=await Promise.all([allRows(t),t==='goods'?allRows('random_results'):Promise.resolve([])]);if(v!==navVersion)return;rows=r;results=rr;refreshFilters();}await render();}
 const field=(n,l,t='text',v='',req=false)=>`<label>${l}<input name="${n}" type="${t}" value="${esc(v)}" ${req?'required':''} ${t==='number'?'min="0" step="any" inputmode="decimal"':''}></label>`;
@@ -106,7 +142,7 @@ async function editRandomResult(r){
  if(request!==editorVersion||nav!==navVersion)return;
  formMode='result';resultParent=r.id;editing=null;
  $('editor').innerHTML=`<h2>랜덤 개봉 결과</h2><div class="result-work">${esc(r.work_name||'작품 미등록')} · ${esc(r.goods_name)}</div>${pickerHTML('resultPicker','캐릭터명','character_name')}${field('quantity','획득 수량','number',1,true)}<button>저장</button> <button type="button" id="cancel" class="secondary">취소</button>`;
- namePicker('resultPicker','캐릭터명',catalog.characters.get(r.work_name||'')||[],'',()=>{},true);
+ namePicker('resultPicker','캐릭터명',namesForWork(catalog,r.work_name||''),'',()=>{},true);
  $('cancel').onclick=cancelEditor;$('editor').scrollIntoView({behavior:'smooth'});
 }
 $('editor').onsubmit=run(async e=>{
